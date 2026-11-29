@@ -4,15 +4,21 @@ go:
   - 1.6
   - 1.7
   - 1.8
-  - tip
+  - 1.11.x
+
+dist: trusty
+
+go_import_path: github.com/Masterminds/goutils
+
+before_install:
+  - eval "$(gimme "$TRAVIS_GO_VERSION")"
+
+install:
+  - mkdir -p "$GOPATH/src/github.com/Masterminds"
+  - if [ ! -d "$GOPATH/src/github.com/Masterminds/goutils" ]; then cp -r "$TRAVIS_BUILD_DIR" "$GOPATH/src/github.com/Masterminds/goutils"; fi
 
 script:
-  - go test -v
-
-notifications:
-  webhooks:
-    urls:
-      - https://webhooks.gitter.im/e/06e3328629952dabe3e0
-    on_success: change  # options: [always|never|change] default: always
-    on_failure: always  # options: [always|never|change] default: always
-    on_start: never     # options: [always|never|change] default: always
+  - cd "$GOPATH/src/github.com/Masterminds/goutils"
+  - go version
+  - set -o pipefail; go test -v 2>&1 | tee "$HOME/go-test.log"
+  - 'echo "TEST SUMMARY: $(grep -c "^--- PASS" "$HOME/go-test.log") passed, $(grep -c "^--- FAIL" "$HOME/go-test.log") failed, $(grep -c "^--- SKIP" "$HOME/go-test.log") skipped"'

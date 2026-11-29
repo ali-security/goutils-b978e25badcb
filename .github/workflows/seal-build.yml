@@ -1,0 +1,91 @@
+name: seal-build
+
+# Build-and-pack only: the test suite runs on Travis (.travis.yml).
+# Packs the Go module zip with golang.org/x/mod/zip.CreateFromDir, the same
+# implementation the Go module proxy uses.
+on:
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  pack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      MODULE_PATH: github.com/Masterminds/goutils
+      MODULE_VERSION: v1.1.0
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: src
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+          cache: false
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/go/pkg/mod
+          key: seal-zipper-golang.org-x-mod-v0.17.0
+
+      - name: Build the package
+        working-directory: src
+        env:
+          GO111MODULE: 'off'
+          GOPATH: ${{ runner.temp }}/gopath
+        run: |
+          set -euo pipefail
+          mkdir -p "$GOPATH/src/github.com/Masterminds"
+          cp -a . "$GOPATH/src/github.com/Masterminds/goutils"
+          cd "$GOPATH/src/github.com/Masterminds/goutils"
+          go build ./...
+
+      - name: Pack module zip
+        run: |
+          set -euo pipefail
+          MODTREE="$RUNNER_TEMP/modtree"
+          ZIPPER="$RUNNER_TEMP/zipper"
+          mkdir -p "$MODTREE" "$ZIPPER" "$GITHUB_WORKSPACE/dist"
+          cp -a src/. "$MODTREE/"
+          rm -rf "$MODTREE/.git"
+          # this workflow is build scaffolding, not part of the module
+          rm -f "$MODTREE/.github/workflows/seal-build.yml"
+          find "$MODTREE/.github" -type d -empty -delete
+          cat > "$ZIPPER/main.go" <<'EOF'
+          package main
+
+          import (
+          	"log"
+          	"os"
+
+          	"golang.org/x/mod/module"
+          	"golang.org/x/mod/zip"
+          )
+
+          func main() {
+          	m := module.Version{Path: os.Args[1], Version: os.Args[2]}
+          	f, err := os.Create(os.Args[4])
+          	if err != nil {
+          		log.Fatal(err)
+          	}
+          	defer f.Close()
+          	if err := zip.CreateFromDir(f, m, os.Args[3]); err != nil {
+          		log.Fatal(err)
+          	}
+          	log.Printf("created module zip: %s", os.Args[4])
+          }
+          EOF
+          cd "$ZIPPER"
+          go mod init example.com/zipper
+          go get golang.org/x/mod@v0.17.0
+          go run . "$MODULE_PATH" "$MODULE_VERSION" "$MODTREE" "$GITHUB_WORKSPACE/dist/$MODULE_VERSION.zip"
+          unzip -l "$GITHUB_WORKSPACE/dist/$MODULE_VERSION.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: go-module-zip
+          path: dist/*.zip
+          if-no-files-found: error
